@@ -2,6 +2,8 @@
 
 A single-file mortgage calculator with a fully interactive amortization schedule. No build step, no frameworks, no external dependencies — just open the HTML file in any browser.
 
+**▶ Live demo: https://sydsbike.github.io/mortgage-calculator/**
+
 ## Features
 
 - **Loan setup** — enter loan amount, APR, term (years), and start date; the standard monthly payment is calculated instantly.
@@ -13,7 +15,7 @@ A single-file mortgage calculator with a fully interactive amortization schedule
 
 ## Usage
 
-Open [`mortgage-calculator.html`](mortgage-calculator.html) in a web browser. That's it.
+Visit the [live demo](https://sydsbike.github.io/mortgage-calculator/), or open [`index.html`](index.html) in a web browser. That's it.
 
 ## Technical notes
 
