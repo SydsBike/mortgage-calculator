@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mortgage Calculator & Amortization Schedule</title>
+<style>
+  :root {
+    --bg: #f4f6fb;
+    --panel: #ffffff;
+    --ink: #1c2536;
+    --muted: #6b7689;
+    --line: #e3e8f0;
+    --brand: #2f6df0;
+    --brand-dark: #1f4fc0;
+    --due-tint: #eef4ff;     /* amount due (scheduled) */
+    --actual-tint: #ecfaf1;  /* actual payments */
+    --add-row: #fff8e1;      /* row with extra payment */
+    --payoff: #d8f5e3;       /* early payoff row */
+    --payoff-line: #2bae66;
+    --danger: #c0392b;
+    --shadow: 0 1px 3px rgba(18,32,57,.08), 0 6px 20px rgba(18,32,57,.06);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 64px; }
+
+  header h1 { font-size: 1.55rem; margin: 0 0 4px; letter-spacing: -.01em; }
+  header p { margin: 0 0 22px; color: var(--muted); }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+    padding: 20px 22px;
+    margin-bottom: 22px;
+  }
+  .panel h2 {
+    font-size: .82rem; text-transform: uppercase; letter-spacing: .06em;
+    color: var(--muted); margin: 0 0 16px; font-weight: 700;
+  }
+
+  /* ---------- Loan setup form ---------- */
+  .form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 16px;
+    align-items: end;
+  }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { font-size: .82rem; font-weight: 600; color: var(--ink); }
+  .field .hint { font-size: .72rem; color: var(--muted); font-weight: 400; }
+  .field input {
+    font: inherit; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 9px;
+    background: #fff; color: var(--ink);
+  }
+  .field input:focus { outline: 2px solid var(--brand); outline-offset: 1px; border-color: var(--brand); }
+
+  .actions { display: flex; align-items: center; gap: 14px; margin-top: 18px; flex-wrap: wrap; }
+  button {
+    font: inherit; font-weight: 600; cursor: pointer;
+    border-radius: 9px; border: 1px solid transparent; padding: 11px 20px;
+    transition: background .12s, border-color .12s, color .12s;
+  }
+  .btn-primary { background: var(--brand); color: #fff; }
+  .btn-primary:hover { background: var(--brand-dark); }
+  .btn-ghost { background: #fff; border-color: var(--line); color: var(--ink); }
+  .btn-ghost:hover { border-color: var(--brand); color: var(--brand); }
+
+  .payment-readout { margin-left: auto; text-align: right; }
+  .payment-readout .lbl { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .payment-readout .val { font-size: 1.5rem; font-weight: 700; }
+
+  .error {
+    display: none; margin-top: 14px; padding: 10px 14px;
+    background: #fdecea; color: var(--danger); border: 1px solid #f5c6c2;
+    border-radius: 9px; font-size: .9rem;
+  }
+
+  /* ---------- Results ---------- */
+  #results { display: none; }
+
+  .banner {
+    display: none; margin-bottom: 18px; padding: 14px 18px;
+    background: var(--payoff); border: 1px solid var(--payoff-line);
+    border-radius: 12px; color: #14633a; font-size: 1rem;
+  }
+
+  /* ---------- Summary cards ---------- */
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px;
+  }
+  .card {
+    border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+    background: #fbfcfe;
+  }
+  .card .lbl { font-size: .73rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 6px; }
+  .card .num { font-size: 1.28rem; font-weight: 700; letter-spacing: -.01em; }
+  .card .sub { font-size: .76rem; color: var(--muted); margin-top: 4px; }
+  .card.accent { background: var(--actual-tint); border-color: #bfe7cd; }
+  .card.accent .num { color: #14633a; }
+
+  #savedBlock { margin-top: 14px; }
+
+  /* ---------- Toolbar ---------- */
+  .toolbar {
+    display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .toolbar .field { flex-direction: row; align-items: center; gap: 8px; }
+  .toolbar .field input { width: 130px; }
+  .toolbar .spacer { flex: 1; }
+
+  /* ---------- Table ---------- */
+  .table-wrap {
+    max-height: 560px; overflow: auto;
+    border: 1px solid var(--line); border-radius: 12px;
+    background: #fff;
+  }
+  table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .88rem; }
+
+  thead th {
+    position: sticky; top: 0; z-index: 2;
+    background: #f0f3f9; color: var(--ink);
+    text-align: right; font-weight: 700; white-space: nowrap;
+    padding: 11px 14px; border-bottom: 2px solid var(--line);
+  }
+  thead th.l { text-align: left; }
+  thead th.due-h { background: #e3edff; }
+  thead th.actual-h { background: #def6e6; }
+
+  tbody td {
+    padding: 9px 14px; text-align: right; white-space: nowrap;
+    border-bottom: 1px solid #f0f2f6;
+    font-variant-numeric: tabular-nums;
+  }
+  tbody td.l { text-align: left; }
+  tbody td.num { color: var(--muted); }
+
+  tbody tr:nth-child(even) { background: #f9fafd; }
+  tbody td.col-due { background: var(--due-tint); font-weight: 600; }
+  tbody td.col-actual { background: var(--actual-tint); }
+
+  /* row state overrides (use !important so stripes/column tints don't win) */
+  tbody tr.has-additional > td { background: var(--add-row) !important; }
+  tbody tr.payoff-row > td {
+    background: var(--payoff) !important;
+    font-weight: 700; color: #14633a;
+    border-bottom: 2px solid var(--payoff-line);
+  }
+
+  .add-input {
+    width: 96px; font: inherit; text-align: right;
+    padding: 5px 8px; border: 1px solid #cfd6e4; border-radius: 7px;
+    background: #fff; font-variant-numeric: tabular-nums;
+  }
+  .add-input:focus { outline: 2px solid var(--brand); outline-offset: 0; border-color: var(--brand); }
+  tr.has-additional .add-input { border-color: #e0a800; background: #fffdf5; }
+
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 12px; font-size: .78rem; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 13px; height: 13px; border-radius: 3px; border: 1px solid var(--line); display: inline-block; }
+  .sw-due { background: var(--due-tint); }
+  .sw-actual { background: var(--actual-tint); }
+  .sw-add { background: var(--add-row); }
+  .sw-payoff { background: var(--payoff); }
+
+  @media (max-width: 640px) {
+    .payment-readout { margin-left: 0; text-align: left; width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Mortgage Calculator</h1>
+    <p>Estimate your monthly payment, then explore how extra payments shrink your interest and payoff date.</p>
+  </header>
+
+  <!-- ===== Loan setup ===== -->
+  <section class="panel">
+    <h2>Loan setup</h2>
+    <div class="form-grid">
+      <div class="field">
+        <label for="amount">Loan amount</label>
+        <input id="amount" type="number" min="0" step="any" value="350000" inputmode="decimal">
+      </div>
+      <div class="field">
+        <label for="apr">Annual rate (APR %)</label>
+        <input id="apr" type="number" min="0" step="any" value="6.5" inputmode="decimal">
+      </div>
+      <div class="field">
+        <label for="years">Term <span class="hint">(years)</span></label>
+        <input id="years" type="number" min="1" step="any" value="30" inputmode="decimal">
+      </div>
+      <div class="field">
+        <label for="startDate">Start date <span class="hint">(first payment is one month later)</span></label>
+        <input id="startDate" type="date">
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn-primary" id="generateBtn">Generate Schedule</button>
+      <div class="payment-readout">
+        <div class="lbl">Standard monthly payment</div>
+        <div class="val" id="monthlyPayment">—</div>
+      </div>
+    </div>
+    <div class="error" id="error"></div>
+  </section>
+
+  <!-- ===== Results ===== -->
+  <div id="results">
+
+    <div class="banner" id="payoffBanner"></div>
+
+    <!-- Summary -->
+    <section class="panel">
+      <h2>Summary</h2>
+      <div class="cards">
+        <div class="card">
+          <div class="lbl">Monthly payment</div>
+          <div class="num" id="sumPayment">—</div>
+          <div class="sub">principal &amp; interest</div>
+        </div>
+        <div class="card">
+          <div class="lbl">Payoff date</div>
+          <div class="num" id="sumPayoff">—</div>
+          <div class="sub" id="sumPayments">—</div>
+        </div>
+        <div class="card">
+          <div class="lbl">Total interest</div>
+          <div class="num" id="sumInterest">—</div>
+        </div>
+        <div class="card">
+          <div class="lbl">Total paid</div>
+          <div class="num" id="sumTotal">—</div>
+        </div>
+      </div>
+
+      <div class="cards" id="savedBlock" style="display:none">
+        <div class="card accent">
+          <div class="lbl">Interest saved</div>
+          <div class="num" id="sumInterestSaved">—</div>
+          <div class="sub">vs. <span id="sumOrigInterest">—</span> with no extra</div>
+        </div>
+        <div class="card accent">
+          <div class="lbl">Time saved</div>
+          <div class="num" id="sumTimeSaved">—</div>
+          <div class="sub">original payoff <span id="sumOrigPayoff">—</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Schedule -->
+    <section class="panel">
+      <h2>Amortization schedule</h2>
+
+      <div class="toolbar">
+        <div class="field">
+          <label for="extraAll">Apply extra to every month</label>
+          <input id="extraAll" type="number" min="0" step="any" placeholder="0.00" inputmode="decimal">
+        </div>
+        <button class="btn-ghost" id="applyAllBtn">Apply to all</button>
+        <button class="btn-ghost" id="clearExtraBtn">Clear extra payments</button>
+        <div class="spacer"></div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th class="l">#</th>
+              <th class="l">Due date</th>
+              <th class="due-h">Amount due</th>
+              <th>Principal</th>
+              <th>Interest</th>
+              <th class="actual-h">Extra payment</th>
+              <th class="actual-h">Total paid</th>
+              <th>Balance</th>
+            </tr>
+          </thead>
+          <tbody id="scheduleBody"></tbody>
+        </table>
+      </div>
+
+      <div class="legend">
+        <span><i class="swatch sw-due"></i> Amount due (scheduled)</span>
+        <span><i class="swatch sw-actual"></i> Your actual payment</span>
+        <span><i class="swatch sw-add"></i> Row with extra payment</span>
+        <span><i class="swatch sw-payoff"></i> Early payoff</span>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+const $ = sel => document.querySelector(sel);
+
+/* ---------- helpers ---------- */
+function round2(x) { return Math.round((x + Number.EPSILON) * 100) / 100; }
+
+function fmtCurrency(x) {
+  const v = Math.abs(round2(x));
+  return (x < -0.0001 ? '-' : '') + '$' +
+    v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function parseDateInput(v) {
+  if (!v) return null;
+  const [y, m, d] = v.split('-').map(Number);
+  if (!y || !m || !d) return null;
+  return new Date(y, m - 1, d);
+}
+
+// Add whole months, clamping the day to the end of the target month.
+function addMonths(date, months) {
+  const target = new Date(date.getFullYear(), date.getMonth() + months, 1);
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  target.setDate(Math.min(date.getDate(), lastDay));
+  return target;
+}
+
+function fmtDate(date) {
+  if (!date) return '—';
+  return date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+function fmtDuration(months) {
+  if (months <= 0) return '0 months';
+  const y = Math.floor(months / 12), m = months % 12;
+  const parts = [];
+  if (y) parts.push(y + ' year' + (y > 1 ? 's' : ''));
+  if (m) parts.push(m + ' month' + (m > 1 ? 's' : ''));
+  return parts.join(', ');
+}
+
+/* ---------- state ---------- */
+let loan = null;            // {principal, r, n, M, startDate}
+let additionalPayments = []; // index -> extra payment for that month
+let baseSchedule = null;     // schedule with no extra payments (for comparison)
+let baseN = 0;               // number of rows in the base schedule
+let rowEls = [];             // cached row element references
+
+/* ---------- core calculation ---------- */
+function computeSchedule(addArr) {
+  const rows = [];
+  let balance = loan.principal;
+  const r = loan.r, M = loan.M;
+  let totalInterest = 0, totalPaid = 0;
+  const maxIter = loan.n + 120; // safety bound; extras only make this shorter
+
+  for (let i = 0; i < maxIter && balance > 0.004; i++) {
+    const interest = round2(balance * r);
+
+    let principal, paymentDue;
+    if (M - interest >= balance) {
+      // Final scheduled payment: pay exactly what's left so balance lands on zero.
+      principal = balance;
+      paymentDue = round2(balance + interest);
+    } else {
+      principal = round2(M - interest);
+      paymentDue = M;
+    }
+
+    let balAfterStandard = round2(balance - principal);
+
+    // Extra payment, capped so the balance can never go below zero.
+    let extra = addArr[i] || 0;
+    if (extra < 0) extra = 0;
+    if (extra > balAfterStandard) extra = balAfterStandard;
+    extra = round2(extra);
+
+    const newBalance = round2(balAfterStandard - extra);
+    const total = round2(paymentDue + extra);
+
+    totalInterest = round2(totalInterest + interest);
+    totalPaid = round2(totalPaid + total);
+
+    rows.push({
+      i,
+      dueDate: addMonths(loan.startDate, i + 1),
+      paymentDue, principal, interest,
+      extra, total, balance: newBalance
+    });
+
+    balance = newBalance;
+  }
+
+  return {
+    rows,
+    totalInterest: round2(totalInterest),
+    totalPaid: round2(totalPaid),
+    payoffDate: rows.length ? rows[rows.length - 1].dueDate : null,
+    count: rows.length
+  };
+}
+
+/* ---------- generate ---------- */
+function generate() {
+  const amount = parseFloat($('#amount').value);
+  const apr = parseFloat($('#apr').value);
+  const years = parseFloat($('#years').value);
+  const startDate = parseDateInput($('#startDate').value);
+
+  const errs = [];
+  if (!(amount > 0)) errs.push('Loan amount must be greater than 0.');
+  if (!(apr >= 0)) errs.push('Interest rate must be 0 or greater.');
+  if (!(years > 0)) errs.push('Loan term must be greater than 0.');
+  if (!startDate) errs.push('Please choose a valid start date.');
+
+  const errEl = $('#error');
+  if (errs.length) {
+    errEl.style.display = 'block';
+    errEl.textContent = errs.join(' ');
+    return;
+  }
+  errEl.style.display = 'none';
+
+  const r = apr / 100 / 12;
+  const n = Math.round(years * 12);
+  let M;
+  if (r === 0) {
+    M = amount / n;
+  } else {
+    const f = Math.pow(1 + r, n);
+    M = amount * (r * f) / (f - 1);
+  }
+  M = round2(M);
+
+  loan = { principal: amount, r, n, M, startDate };
+  $('#monthlyPayment').textContent = fmtCurrency(M);
+
+  // Base (no-extra) schedule sets the table length and the comparison baseline.
+  baseSchedule = computeSchedule([]);
+  baseN = baseSchedule.count;
+  additionalPayments = new Array(baseN).fill(0);
+
+  buildTable(baseN);
+  $('#results').style.display = 'block';
+  $('#extraAll').value = '';
+  updateAll();
+}
+
+/* ---------- build table once ---------- */
+function makeTd(cls) {
+  const td = document.createElement('td');
+  if (cls) td.className = cls;
+  return td;
+}
+
+function buildTable(count) {
+  const tbody = $('#scheduleBody');
+  tbody.innerHTML = '';
+  rowEls = [];
+  const frag = document.createDocumentFragment();
+
+  for (let i = 0; i < count; i++) {
+    const tr = document.createElement('tr');
+
+    const cNum = makeTd('l num');
+    const cDate = makeTd('l');
+    const cDue = makeTd('col-due');
+    const cPrin = makeTd('');
+    const cInt = makeTd('');
+
+    const cExtraWrap = makeTd('col-actual');
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.min = '0';
+    input.step = 'any';
+    input.className = 'add-input';
+    input.value = '0';
+    input.dataset.index = i;
+    cExtraWrap.appendChild(input);
+
+    const cTotal = makeTd('col-actual');
+    const cBal = makeTd('');
+
+    tr.append(cNum, cDate, cDue, cPrin, cInt, cExtraWrap, cTotal, cBal);
+    frag.appendChild(tr);
+
+    rowEls.push({ tr, num: cNum, date: cDate, due: cDue, prin: cPrin, int: cInt, input, total: cTotal, bal: cBal });
+  }
+  tbody.appendChild(frag);
+}
+
+/* ---------- recompute + repaint (preserves input focus) ---------- */
+function updateAll() {
+  const cur = computeSchedule(additionalPayments);
+  const hasExtra = additionalPayments.some(v => v > 0);
+
+  for (let i = 0; i < baseN; i++) {
+    const el = rowEls[i];
+    if (i < cur.count) {
+      const row = cur.rows[i];
+      el.tr.style.display = '';
+      el.num.textContent = i + 1;
+      el.date.textContent = fmtDate(row.dueDate);
+      el.due.textContent = fmtCurrency(row.paymentDue);
+      el.prin.textContent = fmtCurrency(row.principal);
+      el.int.textContent = fmtCurrency(row.interest);
+      el.total.textContent = fmtCurrency(row.total);
+      el.bal.textContent = fmtCurrency(row.balance);
+      el.tr.classList.toggle('has-additional', row.extra > 0);
+      el.tr.classList.toggle('payoff-row', i === cur.count - 1 && cur.count < baseN);
+    } else {
+      el.tr.style.display = 'none';
+      el.tr.classList.remove('has-additional', 'payoff-row');
+    }
+  }
+
+  updateSummary(cur, hasExtra);
+}
+
+function updateSummary(cur, hasExtra) {
+  $('#sumPayment').textContent = fmtCurrency(loan.M);
+  $('#sumPayoff').textContent = fmtDate(cur.payoffDate);
+  $('#sumPayments').textContent = cur.count + ' payment' + (cur.count !== 1 ? 's' : '');
+  $('#sumInterest').textContent = fmtCurrency(cur.totalInterest);
+  $('#sumTotal').textContent = fmtCurrency(cur.totalPaid);
+
+  const savedBlock = $('#savedBlock');
+  const banner = $('#payoffBanner');
+
+  if (hasExtra) {
+    const interestSaved = round2(baseSchedule.totalInterest - cur.totalInterest);
+    const monthsSaved = baseN - cur.count;
+
+    savedBlock.style.display = '';
+    $('#sumInterestSaved').textContent = fmtCurrency(interestSaved);
+    $('#sumOrigInterest').textContent = fmtCurrency(baseSchedule.totalInterest);
+    $('#sumTimeSaved').textContent = fmtDuration(monthsSaved);
+    $('#sumOrigPayoff').textContent = fmtDate(baseSchedule.payoffDate);
+
+    if (monthsSaved > 0) {
+      banner.style.display = 'block';
+      banner.innerHTML = '🎉 <strong>Paid off ' + fmtDuration(monthsSaved) +
+        ' early!</strong> You save ' + fmtCurrency(interestSaved) + ' in interest.';
+    } else {
+      banner.style.display = 'none';
+    }
+  } else {
+    savedBlock.style.display = 'none';
+    banner.style.display = 'none';
+  }
+}
+
+/* ---------- events ---------- */
+$('#generateBtn').addEventListener('click', generate);
+
+// Live edit of any extra-payment input.
+$('#scheduleBody').addEventListener('input', e => {
+  const t = e.target;
+  if (!t.classList.contains('add-input')) return;
+  const idx = +t.dataset.index;
+  let v = parseFloat(t.value);
+  if (isNaN(v) || v < 0) v = 0;
+  additionalPayments[idx] = v;
+  updateAll();
+});
+
+// Select contents on focus for quick editing.
+$('#scheduleBody').addEventListener('focusin', e => {
+  if (e.target.classList.contains('add-input')) e.target.select();
+});
+
+$('#applyAllBtn').addEventListener('click', () => {
+  let v = parseFloat($('#extraAll').value);
+  if (isNaN(v) || v < 0) v = 0;
+  for (let i = 0; i < baseN; i++) {
+    additionalPayments[i] = v;
+    rowEls[i].input.value = v;
+  }
+  updateAll();
+});
+
+$('#clearExtraBtn').addEventListener('click', () => {
+  for (let i = 0; i < baseN; i++) {
+    additionalPayments[i] = 0;
+    rowEls[i].input.value = '0';
+  }
+  $('#extraAll').value = '';
+  updateAll();
+});
+
+// Regenerate on Enter from any setup field.
+document.querySelectorAll('#amount, #apr, #years, #startDate').forEach(inp => {
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') generate(); });
+});
+
+/* ---------- init ---------- */
+(function init() {
+  const today = new Date();
+  const iso = today.getFullYear() + '-' +
+    String(today.getMonth() + 1).padStart(2, '0') + '-' +
+    String(today.getDate()).padStart(2, '0');
+  $('#startDate').value = iso;
+  generate();
+})();
+</script>
+</body>
+</html>
